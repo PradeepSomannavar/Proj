@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>CarScan AI — Damage Detection</title>
+  <meta name="description" content="AI-powered car damage detection. Upload a photo and get instant damage analysis with a downloadable PDF report."/>
+  <link rel="stylesheet" href="/static/style.css"/>
+</head>
+<body>
+
+<!-- Navbar -->
+<nav class="navbar">
+  <a class="nav-brand" href="/">
+    <span class="dot"></span> CarScan AI
+  </a>
+  <div class="nav-links">
+    <a class="nav-link active" href="/">🔍 Damage Detection</a>
+    <a class="nav-link"        href="/estimate">💰 Cost Estimation</a>
+  </div>
+</nav>
+
+<!-- Hero -->
+<div class="hero">
+  <div class="hero-badge"><span class="pulse"></span> YOLOv8 Powered Detection</div>
+  <h1>Detect Vehicle Damage Instantly</h1>
+  <p>Upload a car photo, fill in vehicle details, and get a professional damage report with bounding-box annotations.</p>
+</div>
+
+<!-- Main Content -->
+<div class="content-grid">
+
+  <!-- LEFT: Input Panel -->
+  <div style="display:flex;flex-direction:column;gap:1.25rem;">
+
+    <!-- Image Upload -->
+    <div class="card">
+      <div class="card-header">
+        <div class="card-icon">📸</div>
+        <span class="card-title">Upload Car Image</span>
+      </div>
+
+      <div class="upload-zone" id="uploadZone">
+        <input type="file" id="imageInput" accept="image/*"/>
+        <div id="uploadPrompt">
+          <div class="upload-icon">🚗</div>
+          <h3>Drag & Drop or Click to Upload</h3>
+          <p>Supports JPG, PNG, WEBP — max 10 MB</p>
+        </div>
+        <img id="previewImg" class="preview-img" style="display:none;" alt="preview"/>
+      </div>
+    </div>
+
+    <!-- Vehicle Metadata -->
+    <div class="card">
+      <div class="card-header">
+        <div class="card-icon">📋</div>
+        <span class="card-title">Vehicle Information</span>
+      </div>
+
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="brand">Brand *</label>
+          <input id="brand" type="text" placeholder="e.g. Honda" required/>
+        </div>
+        <div class="form-group">
+          <label for="model_name">Model *</label>
+          <input id="model_name" type="text" placeholder="e.g. Civic" required/>
+        </div>
+        <div class="form-group">
+          <label for="year">Year *</label>
+          <input id="year" type="number" placeholder="e.g. 2022" min="1990" max="2030" required/>
+        </div>
+        <div class="form-group">
+          <label for="trim">Trim / Variant</label>
+          <input id="trim" type="text" placeholder="e.g. VX, ZX, Sports"/>
+        </div>
+        <div class="form-group">
+          <label for="color">Color</label>
+          <input id="color" type="text" placeholder="e.g. Pearl White"/>
+        </div>
+        <div class="form-group">
+          <label for="city">City</label>
+          <input id="city" type="text" placeholder="e.g. Mumbai"/>
+        </div>
+        <div class="form-group">
+          <label for="owner_name">Owner Name</label>
+          <input id="owner_name" type="text" placeholder="e.g. Rahul Sharma"/>
+        </div>
+        <div class="form-group">
+          <label for="registration">Reg. Number</label>
+          <input id="registration" type="text" placeholder="e.g. MH12AB1234"/>
+        </div>
+        <div class="form-group full">
+          <label for="claim_id">Claim ID (optional)</label>
+          <input id="claim_id" type="text" placeholder="Auto-generated if empty"/>
+        </div>
+      </div>
+
+      <button id="detectBtn" class="btn btn-primary" onclick="runDetection()">
+        <span id="detectBtnIcon">🔍</span>
+        <span id="detectBtnText">Detect Damage</span>
+      </button>
+    </div>
+
+  </div>
+
+  <!-- RIGHT: Results Panel -->
+  <div class="results-panel">
+
+    <!-- Stats Row -->
+    <div class="stats-row" id="statsRow" style="display:none;">
+      <div class="stat-box">
+        <span class="stat-num" id="statTotal">0</span>
+        <div class="stat-label">Parts Damaged</div>
+      </div>
+      <div class="stat-box">
+        <span class="stat-num" id="statCritical" style="color:var(--red)">0</span>
+        <div class="stat-label">Critical</div>
+      </div>
+      <div class="stat-box">
+        <span class="stat-num" id="statModerate" style="color:var(--orange)">0</span>
+        <div class="stat-label">Moderate</div>
+      </div>
+      <div class="stat-box">
+        <span class="stat-num" id="statMinor" style="color:var(--green)">0</span>
+        <div class="stat-label">Minor</div>
+      </div>
+    </div>
+
+    <!-- Annotated Image -->
+    <div class="card" style="padding:0.75rem;">
+      <div class="annotated-img-wrap" id="resultImgWrap">
+        <div class="img-placeholder" id="imgPlaceholder">
+          <span>🖼️</span>
+          <p>Annotated image will appear here</p>
+        </div>
+        <img id="resultImg" style="display:none;width:100%;border-radius:10px;" alt="Detection Result"/>
+      </div>
+    </div>
+
+    <!-- Detection Table -->
+    <div class="card" id="tableCard" style="display:none;">
+      <div class="card-header">
+        <div class="card-icon">📊</div>
+        <span class="card-title">Damage Breakdown</span>
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="det-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Damage Type</th>
+              <th>Confidence</th>
+              <th>Severity</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="detTableBody"></tbody>
+        </table>
+      </div>
+
+      <div class="divider"></div>
+      <div class="btn-row">
+        <button class="btn btn-success" onclick="downloadReport()">
+          📄 Download PDF Report
+        </button>
+        <a class="btn btn-secondary" href="/estimate">
+          💰 Estimate Repair Cost →
+        </a>
+      </div>
+    </div>
+
+    <!-- Empty State -->
+    <div class="empty-state" id="emptyState">
+      <span class="icon">🚗</span>
+      <p>Upload a car image and fill in the vehicle details to begin damage detection.</p>
+    </div>
+
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="toast" class="toast" style="display:none;"></div>
+
+<script>
+  let detectionResult = null;
+
+  // ── Drag & Drop ──────────────────────────────────
+  const zone  = document.getElementById('uploadZone');
+  const input = document.getElementById('imageInput');
+
+  zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag-over'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+  zone.addEventListener('drop', e => {
+    e.preventDefault(); zone.classList.remove('drag-over');
+    const file = e.dataTransfer.files[0];
+    if (file) handleFile(file);
+  });
+
+  input.addEventListener('change', () => {
+    if (input.files[0]) handleFile(input.files[0]);
+  });
+
+  function handleFile(file) {
+    const reader = new FileReader();
+    reader.onload = e => {
+      const prev = document.getElementById('previewImg');
+      const prompt = document.getElementById('uploadPrompt');
+      prev.src = e.target.result;
+      prev.style.display = 'block';
+      prompt.style.display = 'none';
+    };
+    reader.readAsDataURL(file);
+  }
+
+  // ── Detect ──────────────────────────────────────
+  async function runDetection() {
+    if (!input.files[0]) { showToast('Please upload an image first.','error'); return; }
+    const brand = document.getElementById('brand').value.trim();
+    const model = document.getElementById('model_name').value.trim();
+    const year  = document.getElementById('year').value.trim();
+    if (!brand || !model || !year) { showToast('Please fill Brand, Model and Year.','error'); return; }
+
+    const btn = document.getElementById('detectBtn');
+    btn.disabled = true;
+    document.getElementById('detectBtnIcon').textContent = '';
+    document.getElementById('detectBtnText').innerHTML = '<span class="loader"></span> Detecting…';
+
+    try {
+      const fd = new FormData();
+      fd.append('image', input.files[0]);
+      fd.append('brand',        brand);
+      fd.append('model_name',   model);
+      fd.append('year',         year);
+      fd.append('trim',         document.getElementById('trim').value);
+      fd.append('color',        document.getElementById('color').value);
+      fd.append('owner_name',   document.getElementById('owner_name').value);
+      fd.append('registration', document.getElementById('registration').value);
+      fd.append('city',         document.getElementById('city').value || 'India');
+      fd.append('claim_id',     document.getElementById('claim_id').value);
+
+      const res  = await fetch('/detect', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Detection failed');
+
+      detectionResult = data;
+      renderResults(data);
+      showToast(`✅ Detected ${data.total_damages} damage(s) — Claim: ${data.claim_id}`, 'success');
+    } catch(e) {
+      showToast('Error: ' + e.message, 'error');
+    } finally {
+      btn.disabled = false;
+      document.getElementById('detectBtnIcon').textContent = '🔍';
+      document.getElementById('detectBtnText').textContent = 'Detect Damage';
+    }
+  }
+
+  // ── Render Results ───────────────────────────────
+  function renderResults(data) {
+    // Annotated image
+    const img = document.getElementById('resultImg');
+    img.src   = 'data:image/png;base64,' + data.annotated_image;
+    img.style.display = 'block';
+    img.classList.add('fade-in');
+    document.getElementById('imgPlaceholder').style.display = 'none';
+
+    // Stats
+    let crit = 0, mod = 0, min = 0;
+    data.detections.forEach(d => {
+      if (d.severity >= 70) crit++;
+      else if (d.severity >= 40) mod++;
+      else min++;
+    });
+    document.getElementById('statTotal').textContent    = data.total_damages;
+    document.getElementById('statCritical').textContent = crit;
+    document.getElementById('statModerate').textContent = mod;
+    document.getElementById('statMinor').textContent    = min;
+    document.getElementById('statsRow').style.display   = 'flex';
+
+    // Table
+    const tbody = document.getElementById('detTableBody');
+    tbody.innerHTML = '';
+    if (data.detections.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);">No damage detected</td></tr>';
+    } else {
+      data.detections.forEach((d, i) => {
+        const sev   = d.severity;
+        const badge = sev >= 70 ? 'critical' : (sev >= 40 ? 'moderate' : 'minor');
+        const label = sev >= 70 ? 'CRITICAL' : (sev >= 40 ? 'MODERATE' : 'MINOR');
+        const color = sev >= 70 ? '#FF4444' : (sev >= 40 ? '#FF8C00' : '#00C853');
+        tbody.innerHTML += `
+          <tr class="fade-in">
+            <td style="color:var(--text-muted)">${i+1}</td>
+            <td style="font-weight:500">${d.class}</td>
+            <td>${d.confidence.toFixed(1)}%</td>
+            <td>
+              <div class="sev-bar-wrap">
+                <div class="sev-bar">
+                  <div class="sev-bar-fill" style="width:${sev}%;background:${color};"></div>
+                </div>
+                <span style="font-size:0.78rem;color:${color};font-weight:600;min-width:35px">${sev}%</span>
+              </div>
+            </td>
+            <td><span class="badge badge-${badge}">${label}</span></td>
+          </tr>`;
+      });
+    }
+
+    document.getElementById('tableCard').style.display = 'block';
+    document.getElementById('emptyState').style.display = 'none';
+  }
+
+  // ── Download PDF ─────────────────────────────────
+  async function downloadReport() {
+    if (!detectionResult) return;
+    const btn = event.currentTarget;
+    btn.textContent = '⏳ Generating PDF…';
+    btn.disabled = true;
+    try {
+      const res  = await fetch('/generate-report', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(detectionResult),
+      });
+      if (!res.ok) throw new Error('PDF failed');
+      const blob = await res.blob();
+      const url  = URL.createObjectURL(blob);
+      const a    = document.createElement('a');
+      a.href     = url;
+      a.download = `damage_report_${detectionResult.claim_id}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('📄 Report downloaded!', 'success');
+    } catch(e) {
+      showToast('PDF error: ' + e.message, 'error');
+    } finally {
+      btn.textContent = '📄 Download PDF Report';
+      btn.disabled = false;
+    }
+  }
+
+  // ── Toast ────────────────────────────────────────
+  function showToast(msg, type='success') {
+    const t = document.getElementById('toast');
+    t.className = `toast toast-${type}`;
+    t.textContent = msg;
+    t.style.display = 'block';
+    setTimeout(() => { t.style.display = 'none'; }, 4000);
+  }
+</script>
+</body>
+</html>

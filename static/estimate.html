@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>CarScan AI — Cost Estimation</title>
+  <meta name="description" content="AI-powered car repair cost estimation. Upload damage reports and get an itemized OEM vs aftermarket repair quote."/>
+  <link rel="stylesheet" href="/static/style.css"/>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+</head>
+<body>
+
+<!-- Navbar -->
+<nav class="navbar">
+  <a class="nav-brand" href="/">
+    <span class="dot"></span> CarScan AI
+  </a>
+  <div class="nav-links">
+    <a class="nav-link"        href="/">🔍 Damage Detection</a>
+    <a class="nav-link active" href="/estimate">💰 Cost Estimation</a>
+  </div>
+</nav>
+
+<!-- Hero -->
+<div class="hero">
+  <div class="hero-badge"><span class="pulse"></span> Multi-Agent Pipeline</div>
+  <h1>AI-Powered Repair Cost Estimation</h1>
+  <p>Upload the damage report(s) from Page 1. Our AI agents will search for real-time part prices and generate an itemized repair quote.</p>
+</div>
+
+<div style="max-width:900px;margin:0 auto;padding:0 2rem 3rem;">
+
+  <!-- Upload Card -->
+  <div class="card" style="margin-bottom:1.5rem;">
+    <div class="card-header">
+      <div class="card-icon">📄</div>
+      <span class="card-title">Upload Damage Report(s)</span>
+    </div>
+    <p style="color:var(--text-secondary);font-size:0.875rem;margin-bottom:1rem;">
+      Upload one or more PDF reports generated on the Damage Detection page. Multiple reports from different angles of the same car are merged automatically.
+    </p>
+
+    <div class="upload-zone" id="pdfZone" style="padding:1.5rem;">
+      <input type="file" id="pdfInput" accept=".pdf" multiple/>
+      <div id="pdfPrompt">
+        <div class="upload-icon">📋</div>
+        <h3>Drag & Drop Report PDFs</h3>
+        <p>Or click to browse — multiple files supported</p>
+      </div>
+    </div>
+
+    <div class="file-list" id="fileList"></div>
+
+    <div class="btn-row" style="margin-top:1.25rem;">
+      <button class="btn btn-primary" id="estimateBtn" onclick="startEstimation()" style="width:auto;flex:1;">
+        <span id="estBtnIcon">💰</span>
+        <span id="estBtnText">Start Cost Estimation</span>
+      </button>
+      <button class="btn btn-secondary btn-sm" onclick="clearAll()">✕ Clear</button>
+    </div>
+  </div>
+
+  <!-- Pipeline Progress -->
+  <div class="card" id="pipelineCard" style="display:none;margin-bottom:1.5rem;">
+    <div class="card-header">
+      <div class="card-icon">⚡</div>
+      <span class="card-title">Pipeline Progress</span>
+    </div>
+
+    <!-- Steps -->
+    <div class="pipeline">
+      <div class="step" id="step1">
+        <div class="step-icon">🔍</div>
+        <div class="step-label">Search Agent</div>
+      </div>
+      <div class="step" id="step2">
+        <div class="step-icon">📖</div>
+        <div class="step-label">Reader Agent</div>
+      </div>
+      <div class="step" id="step3">
+        <div class="step-icon">✍️</div>
+        <div class="step-label">Writer</div>
+      </div>
+      <div class="step" id="step4">
+        <div class="step-icon">🔎</div>
+        <div class="step-label">Critic</div>
+      </div>
+    </div>
+
+    <!-- Status log -->
+    <div class="status-log" id="statusLog">
+      <div class="log-line">Waiting to start pipeline…</div>
+    </div>
+
+    <!-- Vehicle info banner -->
+    <div id="vehicleBanner" style="display:none;margin-top:1rem;padding:0.75rem 1rem;
+         background:rgba(108,99,255,0.08);border:1px solid var(--border-accent);
+         border-radius:var(--radius-sm);font-size:0.85rem;color:var(--text-secondary);">
+      <strong style="color:var(--accent);">Vehicle: </strong>
+      <span id="vehicleLabel"></span>
+    </div>
+  </div>
+
+  <!-- Results -->
+  <div id="resultsSection" style="display:none;">
+
+    <!-- Cost Report -->
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.75rem;">
+      <h2 style="font-size:1rem;font-weight:700;color:var(--text-primary);">
+        💰 Repair Cost Estimate
+      </h2>
+      <div class="btn-row" style="margin:0;">
+        <button class="btn btn-success btn-sm" id="downloadCostBtn" onclick="downloadCostReport()">
+          📄 Download PDF
+        </button>
+      </div>
+    </div>
+
+    <div class="cost-report" id="costReportDiv"></div>
+
+    <div class="divider"></div>
+
+    <!-- Validation -->
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:0.75rem;">
+      <div class="card-icon" style="background:rgba(0,200,83,0.1);">✅</div>
+      <h2 style="font-size:1rem;font-weight:700;color:var(--text-primary);">Cost Validation Report</h2>
+    </div>
+    <div class="cost-report" id="validationDiv"
+         style="border-color:rgba(0,200,83,0.2);background:rgba(0,200,83,0.03);">
+    </div>
+
+    <div style="margin-top:1.25rem;text-align:center;">
+      <a href="/" class="btn btn-secondary btn-sm">← Back to Damage Detection</a>
+    </div>
+  </div>
+
+  <!-- Empty State -->
+  <div class="empty-state" id="emptyState">
+    <span class="icon">💡</span>
+    <p>First generate a damage report on the <a href="/" style="color:var(--accent);">Detection Page</a>, then upload it here to estimate repair costs.</p>
+  </div>
+
+</div>
+
+<!-- Toast -->
+<div id="toast" class="toast" style="display:none;"></div>
+
+<script>
+  let taskId = null;
+  let pdfFiles = [];
+
+  // ── Configure marked ────────────────────────────
+  marked.setOptions({ breaks: true, gfm: true });
+
+  // ── Drag & Drop ──────────────────────────────────
+  const zone  = document.getElementById('pdfZone');
+  const input = document.getElementById('pdfInput');
+
+  zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag-over'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+  zone.addEventListener('drop', e => {
+    e.preventDefault(); zone.classList.remove('drag-over');
+    addFiles(Array.from(e.dataTransfer.files).filter(f => f.name.endsWith('.pdf')));
+  });
+  input.addEventListener('change', () => addFiles(Array.from(input.files)));
+
+  function addFiles(files) {
+    files.forEach(f => { if (!pdfFiles.find(p => p.name === f.name)) pdfFiles.push(f); });
+    renderFileList();
+  }
+
+  function renderFileList() {
+    const list = document.getElementById('fileList');
+    if (!pdfFiles.length) { list.innerHTML = ''; return; }
+    list.innerHTML = pdfFiles.map((f, i) => `
+      <div class="file-item">
+        <span class="file-icon">📄</span>
+        <span class="file-name">${f.name}</span>
+        <span class="file-size">${(f.size/1024).toFixed(0)} KB</span>
+        <button onclick="removeFile(${i})" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:1rem;">✕</button>
+      </div>`).join('');
+    document.getElementById('pdfPrompt').style.display = 'none';
+  }
+
+  function removeFile(i) {
+    pdfFiles.splice(i, 1);
+    if (!pdfFiles.length) document.getElementById('pdfPrompt').style.display = 'block';
+    renderFileList();
+  }
+
+  function clearAll() {
+    pdfFiles = [];
+    document.getElementById('fileList').innerHTML = '';
+    document.getElementById('pdfPrompt').style.display = 'block';
+    document.getElementById('pipelineCard').style.display = 'none';
+    document.getElementById('resultsSection').style.display = 'none';
+    document.getElementById('emptyState').style.display = 'flex';
+    resetSteps();
+  }
+
+  // ── Start Estimation ─────────────────────────────
+  async function startEstimation() {
+    if (!pdfFiles.length) { showToast('Please upload at least one PDF report.', 'error'); return; }
+
+    const btn = document.getElementById('estimateBtn');
+    btn.disabled = true;
+    document.getElementById('estBtnIcon').textContent = '';
+    document.getElementById('estBtnText').innerHTML = '<span class="loader"></span> Starting…';
+
+    // Show pipeline card
+    document.getElementById('pipelineCard').style.display = 'block';
+    document.getElementById('emptyState').style.display = 'none';
+    document.getElementById('resultsSection').style.display = 'none';
+    resetSteps();
+    clearLog();
+
+    try {
+      const fd = new FormData();
+      pdfFiles.forEach(f => fd.append('reports', f));
+
+      const res  = await fetch('/estimate-cost', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Failed to start');
+
+      taskId = data.task_id;
+
+      // Show vehicle info
+      const v = data.vehicle || {};
+      const vLabel = [v.year, v.brand, v.model_name || v.model].filter(Boolean).join(' ');
+      if (vLabel) {
+        document.getElementById('vehicleLabel').textContent = vLabel + (v.city ? ` — ${v.city}` : '');
+        document.getElementById('vehicleBanner').style.display = 'block';
+      }
+
+      addLog('Pipeline started. Task ID: ' + taskId);
+      listenSSE(taskId);
+
+    } catch(e) {
+      showToast('Error: ' + e.message, 'error');
+      btn.disabled = false;
+      document.getElementById('estBtnIcon').textContent = '💰';
+      document.getElementById('estBtnText').textContent = 'Start Cost Estimation';
+    }
+  }
+
+  // ── SSE Listener ─────────────────────────────────
+  function listenSSE(id) {
+    const es = new EventSource(`/estimate-stream/${id}`);
+
+    es.onmessage = e => {
+      const data = JSON.parse(e.data);
+
+      if (data.step === 'keepalive') return;
+
+      if (typeof data.step === 'number') {
+        if (data.status === 'running') {
+          setStepRunning(data.step);
+          addLog(data.message);
+        } else if (data.status === 'done') {
+          setStepDone(data.step);
+          addLog(`✓ Step ${data.step} complete`);
+        }
+      }
+
+      if (data.step === 'done') {
+        es.close();
+        renderResults(data.result);
+        resetBtn();
+        showToast('✅ Cost estimation complete!', 'success');
+      }
+
+      if (data.step === 'error') {
+        es.close();
+        addLog('❌ Error: ' + data.message);
+        showToast('Pipeline error: ' + data.message, 'error');
+        resetBtn();
+      }
+    };
+
+    es.onerror = () => {
+      es.close();
+      addLog('❌ Connection lost');
+      showToast('Connection error — please retry.', 'error');
+      resetBtn();
+    };
+  }
+
+  // ── Render Results ───────────────────────────────
+  function renderResults(result) {
+    document.getElementById('resultsSection').style.display = 'block';
+
+    // Cost report
+    const costDiv = document.getElementById('costReportDiv');
+    costDiv.innerHTML = marked.parse(result.cost_report || '_(No report generated)_');
+    costDiv.classList.add('fade-in');
+
+    // Validation
+    const valDiv = document.getElementById('validationDiv');
+    valDiv.innerHTML = marked.parse(result.validation || '_(No validation generated)_');
+    valDiv.classList.add('fade-in');
+
+    // Scroll to results
+    document.getElementById('resultsSection').scrollIntoView({ behavior: 'smooth' });
+  }
+
+  // ── Download Cost Report ─────────────────────────
+  async function downloadCostReport() {
+    if (!taskId) return;
+    const btn = document.getElementById('downloadCostBtn');
+    btn.textContent = '⏳ Generating…';
+    btn.disabled = true;
+    try {
+      const res  = await fetch(`/download-cost-report/${taskId}`, { method: 'POST' });
+      if (!res.ok) throw new Error('Download failed');
+      const blob = await res.blob();
+      const url  = URL.createObjectURL(blob);
+      const a    = document.createElement('a');
+      a.href = url; a.download = `cost_estimate_${taskId.slice(0,8)}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('📄 Cost report downloaded!', 'success');
+    } catch(e) {
+      showToast('Error: ' + e.message, 'error');
+    } finally {
+      btn.textContent = '📄 Download PDF';
+      btn.disabled = false;
+    }
+  }
+
+  // ── Step Helpers ─────────────────────────────────
+  function setStepRunning(n) {
+    const s = document.getElementById('step'+n);
+    if (s) { s.classList.remove('done'); s.classList.add('running'); }
+  }
+
+  function setStepDone(n) {
+    const s = document.getElementById('step'+n);
+    if (s) {
+      s.classList.remove('running');
+      s.classList.add('done');
+      s.querySelector('.step-icon').textContent = '✓';
+    }
+  }
+
+  function resetSteps() {
+    [1,2,3,4].forEach(n => {
+      const s = document.getElementById('step'+n);
+      if (s) {
+        s.classList.remove('running','done');
+        const icons = ['🔍','📖','✍️','🔎'];
+        s.querySelector('.step-icon').textContent = icons[n-1];
+      }
+    });
+  }
+
+  // ── Log Helpers ──────────────────────────────────
+  function addLog(msg) {
+    const log = document.getElementById('statusLog');
+    const line = document.createElement('div');
+    line.className = 'log-line';
+    line.textContent = msg;
+    log.appendChild(line);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function clearLog() {
+    document.getElementById('statusLog').innerHTML = '<div class="log-line">Pipeline initializing…</div>';
+  }
+
+  function resetBtn() {
+    const btn = document.getElementById('estimateBtn');
+    btn.disabled = false;
+    document.getElementById('estBtnIcon').textContent = '💰';
+    document.getElementById('estBtnText').textContent = 'Start Cost Estimation';
+  }
+
+  // ── Toast ────────────────────────────────────────
+  function showToast(msg, type='success') {
+    const t = document.getElementById('toast');
+    t.className = `toast toast-${type}`;
+    t.textContent = msg;
+    t.style.display = 'block';
+    setTimeout(() => { t.style.display = 'none'; }, 5000);
+  }
+</script>
+</body>
+</html>
