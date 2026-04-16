@@ -41,7 +41,7 @@ from fastapi.middleware.cors import CORSMiddleware
 # Paths
 # ─────────────────────────────────────────────────────────────
 BASE_DIR   = Path(__file__).parent
-MODEL_PATH = BASE_DIR.parent / "Damaged-Car-parts-prediction-using-YOLOv8" / "best.pt"
+MODEL_PATH = BASE_DIR / "models" / "best.pt"
 STATIC_DIR = BASE_DIR / "static"
 REPORTS_DIR = BASE_DIR / "reports"
 REPORTS_DIR.mkdir(exist_ok=True)
